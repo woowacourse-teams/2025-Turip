@@ -25,8 +25,8 @@ public record GeminiVideoPlaceInferenceResponse(
      * Gemini 영상 장소 추론 호출의 결과 상태.
      *
      * @apiNote {@code SUCCESS} 정상 응답을 받아 장소 추론까지 성공
-     * @apiNote {@code QUOTA_EXCEEDED} 429 - 프로젝트 쿼터 초과, 다른 모델로 바꿔도 실패하는 경우
-     * @apiNote {@code RETRYABLE_FAILURE} 429를 제외한 나머지 모든 실패(5xx, 타임아웃, 응답 파싱 실패 등), 다른 모델로 재시도해볼 가치가 있는 신호
+     * @apiNote {@code QUOTA_EXCEEDED} 429 - 쿼터 초과, 모델별 한도일 수 있어 다른 모델로 재시도한다
+     * @apiNote {@code RETRYABLE_FAILURE} 429를 제외한 나머지 모든 실패(5xx, 타임아웃, 응답 파싱 실패 등)
      */
     public enum GeminiInferenceStatus {
         SUCCESS, QUOTA_EXCEEDED, RETRYABLE_FAILURE

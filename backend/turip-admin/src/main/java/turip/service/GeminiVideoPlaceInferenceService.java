@@ -28,9 +28,10 @@ public class GeminiVideoPlaceInferenceService {
                     geminiVideoPlaceInferenceClient.inferPlaces(model, youtubeUrl);
             attempts.add(response);
 
-            // 성공했거나, 쿼터 초과로 인해 실패한 경우 즉시 종료
-            if (response.isSuccess() || response.isQuotaExceeded()) {
-                logResult(youtubeUrl, response, attempts);
+            if (response.isSuccess()) {
+                log.info("[Gemini] 영상 장소 추론 완료: video={}, model={}, placeCount={}, attempts=[{}], totalElapsed={}ms",
+                        youtubeUrl, response.modelName(), response.places().size(), summarize(attempts),
+                        totalElapsedMs(attempts));
                 return response;
             }
 
@@ -40,19 +41,15 @@ public class GeminiVideoPlaceInferenceService {
 
         log.error("[Gemini] 영상 장소 추론 모든 모델 실패: video={}, attempts=[{}], totalElapsed={}ms",
                 youtubeUrl, summarize(attempts), totalElapsedMs(attempts));
-        return attempts.getLast();
+        return selectFailure(attempts);
     }
 
-    private void logResult(String youtubeUrl, GeminiVideoPlaceInferenceResponse response,
-                           List<GeminiVideoPlaceInferenceResponse> attempts) {
-        if (response.isQuotaExceeded()) {
-            log.warn("[Gemini] 영상 장소 추론 쿼터 초과로 중단: video={}, attempts=[{}], totalElapsed={}ms",
-                    youtubeUrl, summarize(attempts), totalElapsedMs(attempts));
-            return;
-        }
-        log.info("[Gemini] 영상 장소 추론 완료: video={}, model={}, placeCount={}, attempts=[{}], totalElapsed={}ms",
-                youtubeUrl, response.modelName(), response.places().size(), summarize(attempts),
-                totalElapsedMs(attempts));
+    // 429는 모델별 한도일 수 있어 다음 모델을 시도하고, 모든 모델이 429일 때만 쿼터 초과로 응답한다
+    private GeminiVideoPlaceInferenceResponse selectFailure(List<GeminiVideoPlaceInferenceResponse> attempts) {
+        return attempts.reversed().stream()
+                .filter(attempt -> !attempt.isQuotaExceeded())
+                .findFirst()
+                .orElse(attempts.getLast());
     }
 
     private String summarize(List<GeminiVideoPlaceInferenceResponse> attempts) {
