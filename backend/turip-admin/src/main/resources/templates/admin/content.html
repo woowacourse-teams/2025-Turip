@@ -499,6 +499,7 @@
             createPlayer(data.videoId);
 
             document.getElementById('aiSuggestionCard').classList.remove('d-none');
+            resetAiSuggestionArea();
 
             const cached = loadAiSuggestionCache(videoUrl);
             if (cached) {
@@ -602,6 +603,20 @@
         renderAiSuggestionList();
     }
 
+    function resetAiSuggestionArea() {
+        document.getElementById('aiSuggestionLoading').classList.add('d-none');
+        document.getElementById('aiSuggestionEmpty').classList.add('d-none');
+        document.getElementById('aiSuggestionHint').classList.add('d-none');
+        document.getElementById('aiSuggestionList').innerHTML = '';
+        document.getElementById('aiSuggestionMeta').textContent = '';
+        document.getElementById('aiSuggestionTriggerBtn').disabled = false;
+        lastAiSuggestions = [];
+    }
+
+    function isCurrentVideo(videoUrl) {
+        return document.getElementById('v_url').value === videoUrl;
+    }
+
     async function fetchAiPlaceSuggestions() {
         const videoUrl = document.getElementById('v_url').value;
         if (!videoUrl) return alert("먼저 영상을 불러와주세요.");
@@ -627,14 +642,19 @@
             if (isSuccessfulAiSuggestion(data)) {
                 saveAiSuggestionCache(videoUrl, data);
             }
+            // 추천을 기다리는 사이 다른 영상으로 바뀌었다면 이전 영상의 결과를 화면에 적용하지 않는다
+            if (!isCurrentVideo(videoUrl)) return;
             applyAiSuggestionData(data);
         } catch (e) {
+            if (!isCurrentVideo(videoUrl)) return;
             // authFetch는 실패 응답(4xx, 5xx)이면 서버의 오류 메시지로 예외를 던진다
             loading.classList.add('d-none');
             showAiSuggestionNotice(`AI 추천을 불러오지 못했어요. ${e.message}`, true);
             console.error('AI 장소 추천 실패:', e);
         } finally {
-            triggerBtn.disabled = false;
+            if (isCurrentVideo(videoUrl)) {
+                triggerBtn.disabled = false;
+            }
         }
     }
 
