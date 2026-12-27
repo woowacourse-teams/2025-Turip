@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter.SseEventBuilder;
+import org.springframework.web.util.DisconnectedClientHelper;
 import turip.account.domain.Member;
 import turip.common.exception.ErrorTag;
 import turip.common.exception.custom.InternalServerException;
@@ -104,6 +105,11 @@ public class FavoriteFolderStreamService {
         return favoriteFolderId + ":" + memberId + ":" + System.currentTimeMillis();
     }
 
+    private long getConnectionDurationMillis(String emitterKey) {
+        long connectedAt = Long.parseLong(emitterKey.substring(emitterKey.lastIndexOf(':') + 1));
+        return System.currentTimeMillis() - connectedAt;
+    }
+
     private void registerEmitterCallbacks(Long favoriteFolderId, SseEmitter emitter, String emitterKey) {
         emitter.onCompletion(() -> {
             cancelHeartbeat(emitterKey);
@@ -119,6 +125,11 @@ public class FavoriteFolderStreamService {
         emitter.onError(e -> {
             cancelHeartbeat(emitterKey);
             removeEmitter(favoriteFolderId, emitterKey);
+            if (DisconnectedClientHelper.isClientDisconnectedException(e)) {
+                log.info(SSE_LOG_PREFIX + "클라이언트 연결 끊김, emitterKey: {}, durationMs: {}, reason: {}", emitterKey,
+                        getConnectionDurationMillis(emitterKey), e.getMessage());
+                return;
+            }
             log.error(SSE_LOG_PREFIX + "연결 에러, emitterKey: {}", emitterKey, e);
         });
     }
@@ -163,7 +174,7 @@ public class FavoriteFolderStreamService {
             emitter.send(event);
         } catch (Exception e) {
             try {
-                log.error(SSE_LOG_PREFIX + "폴더 업데이트 이벤트 전송 실패, folderId: {}", favoriteFolderId, e);
+                logSendFailure(e, "폴더 업데이트 이벤트 전송 실패, folderId: {}", favoriteFolderId);
                 emitter.completeWithError(e);
             } catch (Exception completeException) {
                 log.error(SSE_LOG_PREFIX + "completeWithError 실패, folderId: {}", favoriteFolderId, completeException);
@@ -181,7 +192,7 @@ public class FavoriteFolderStreamService {
             emitter.send(event);
         } catch (Exception e) {
             try {
-                log.error(SSE_LOG_PREFIX + "멤버 업데이트 전송 실패, folderId: {}", favoriteFolderId, e);
+                logSendFailure(e, "멤버 업데이트 전송 실패, folderId: {}", favoriteFolderId);
                 emitter.completeWithError(e);
             } catch (Exception completeException) {
                 log.error(SSE_LOG_PREFIX + "completeWithError 실패, folderId: {}", favoriteFolderId, completeException);
@@ -225,8 +236,20 @@ public class FavoriteFolderStreamService {
                     .data(HeartbeatStreamResponse.create());
             emitter.send(event);
         } catch (Exception e) {
-            log.warn(SSE_LOG_PREFIX + "하트비트 전송 실패", e);
+            if (DisconnectedClientHelper.isClientDisconnectedException(e)) {
+                log.info(SSE_LOG_PREFIX + "끊긴 연결로 하트비트 전송 실패: {}", e.getMessage());
+            } else {
+                log.warn(SSE_LOG_PREFIX + "하트비트 전송 실패", e);
+            }
             emitter.completeWithError(e);
         }
+    }
+
+    private void logSendFailure(Exception e, String message, Long favoriteFolderId) {
+        if (DisconnectedClientHelper.isClientDisconnectedException(e)) {
+            log.info(SSE_LOG_PREFIX + message + ", reason: {}", favoriteFolderId, e.getMessage());
+            return;
+        }
+        log.error(SSE_LOG_PREFIX + message, favoriteFolderId, e);
     }
 }
