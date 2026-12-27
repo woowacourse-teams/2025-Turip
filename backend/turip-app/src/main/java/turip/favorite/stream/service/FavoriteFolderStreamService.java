@@ -105,6 +105,11 @@ public class FavoriteFolderStreamService {
         return favoriteFolderId + ":" + memberId + ":" + System.currentTimeMillis();
     }
 
+    private long getConnectionDurationMillis(String emitterKey) {
+        long connectedAt = Long.parseLong(emitterKey.substring(emitterKey.lastIndexOf(':') + 1));
+        return System.currentTimeMillis() - connectedAt;
+    }
+
     private void registerEmitterCallbacks(Long favoriteFolderId, SseEmitter emitter, String emitterKey) {
         emitter.onCompletion(() -> {
             cancelHeartbeat(emitterKey);
@@ -121,7 +126,8 @@ public class FavoriteFolderStreamService {
             cancelHeartbeat(emitterKey);
             removeEmitter(favoriteFolderId, emitterKey);
             if (DisconnectedClientHelper.isClientDisconnectedException(e)) {
-                log.info(SSE_LOG_PREFIX + "클라이언트 연결 끊김, emitterKey: {}, reason: {}", emitterKey, e.getMessage());
+                log.info(SSE_LOG_PREFIX + "클라이언트 연결 끊김, emitterKey: {}, durationMs: {}, reason: {}", emitterKey,
+                        getConnectionDurationMillis(emitterKey), e.getMessage());
                 return;
             }
             log.error(SSE_LOG_PREFIX + "연결 에러, emitterKey: {}", emitterKey, e);

@@ -265,11 +265,31 @@ class FavoriteFolderStreamServiceTest {
             assertThat(appender.list).extracting(ILoggingEvent::getLevel).contains(Level.WARN);
         }
 
-        @SuppressWarnings("unchecked")
+        @DisplayName("클라이언트 연결 끊김 로그에 연결 유지 시간을 남긴다")
+        @Test
+        void onError_clientDisconnected_logsConnectionDuration() {
+            // given
+            long connectedAt = System.currentTimeMillis() - 5_000;
+            Consumer<Throwable> onError = captureOnErrorCallback("1:1:" + connectedAt);
+
+            // when
+            onError.accept(new AsyncRequestNotUsableException("disconnected", new IOException("Broken pipe")));
+
+            // then
+            assertThat(appender.list).singleElement()
+                    .extracting(event -> (Long) event.getArgumentArray()[1])
+                    .satisfies(durationMs -> assertThat(durationMs).isBetween(5_000L, 6_000L));
+        }
+
         private Consumer<Throwable> captureOnErrorCallback() {
+            return captureOnErrorCallback("1:1:0");
+        }
+
+        @SuppressWarnings("unchecked")
+        private Consumer<Throwable> captureOnErrorCallback(String emitterKey) {
             SseEmitter emitter = mock(SseEmitter.class);
             ReflectionTestUtils.invokeMethod(favoriteFolderStreamService, "registerEmitterCallbacks", 1L, emitter,
-                    "1:1:0");
+                    emitterKey);
             ArgumentCaptor<Consumer<Throwable>> captor = ArgumentCaptor.forClass(Consumer.class);
             verify(emitter).onError(captor.capture());
             return captor.getValue();
