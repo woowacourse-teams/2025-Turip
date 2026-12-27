@@ -10,20 +10,30 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import turip.account.domain.Account;
 import turip.account.domain.Member;
@@ -175,6 +185,94 @@ class FavoriteFolderStreamServiceTest {
             // then
             verify(scheduledFuture, times(1)).cancel(false);
             assertThat(heartbeatSchedules).doesNotContainKey(emitterKey);
+        }
+    }
+
+    @DisplayName("연결 종료 로그 테스트")
+    @Nested
+    class DisconnectLogging {
+
+        private final Logger logger = (Logger) LoggerFactory.getLogger(FavoriteFolderStreamService.class);
+        private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+
+        @BeforeEach
+        void setUp() {
+            appender.start();
+            logger.addAppender(appender);
+        }
+
+        @AfterEach
+        void tearDown() {
+            logger.detachAppender(appender);
+        }
+
+        @DisplayName("클라이언트가 연결을 끊어 발생한 에러는 ERROR가 아닌 INFO로 남긴다")
+        @Test
+        void onError_clientDisconnected_logsInfo() {
+            // given
+            Consumer<Throwable> onError = captureOnErrorCallback();
+            AsyncRequestNotUsableException disconnected = new AsyncRequestNotUsableException(
+                    "Servlet container error notification for disconnected client",
+                    new IOException("Broken pipe"));
+
+            // when
+            onError.accept(disconnected);
+
+            // then
+            assertThat(appender.list).extracting(ILoggingEvent::getLevel).containsOnly(Level.INFO);
+        }
+
+        @DisplayName("클라이언트 연결 끊김이 아닌 에러는 ERROR로 남긴다")
+        @Test
+        void onError_otherFailure_logsError() {
+            // given
+            Consumer<Throwable> onError = captureOnErrorCallback();
+
+            // when
+            onError.accept(new IllegalStateException("serialization failed"));
+
+            // then
+            assertThat(appender.list).extracting(ILoggingEvent::getLevel).contains(Level.ERROR);
+        }
+
+        @DisplayName("끊긴 연결에 하트비트를 보내다 실패하면 WARN 이상으로 남기지 않는다")
+        @Test
+        void sendHeartbeat_clientDisconnected_doesNotLogWarn() throws IOException {
+            // given
+            SseEmitter emitter = mock(SseEmitter.class);
+            willThrow(new IOException("Broken pipe")).given(emitter).send(any(SseEmitter.SseEventBuilder.class));
+
+            // when
+            ReflectionTestUtils.invokeMethod(favoriteFolderStreamService, "sendHeartbeatEvent", emitter);
+
+            // then
+            assertThat(appender.list).noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.WARN));
+            verify(emitter).completeWithError(any(IOException.class));
+        }
+
+        @DisplayName("연결 끊김이 아닌 이유로 하트비트 전송에 실패하면 WARN으로 남긴다")
+        @Test
+        void sendHeartbeat_otherFailure_logsWarn() throws IOException {
+            // given
+            SseEmitter emitter = mock(SseEmitter.class);
+            willThrow(new IllegalStateException("ResponseBodyEmitter has already completed"))
+                    .given(emitter).send(any(SseEmitter.SseEventBuilder.class));
+
+            // when
+            ReflectionTestUtils.invokeMethod(favoriteFolderStreamService, "sendHeartbeatEvent", emitter);
+
+            // then
+            assertThat(appender.list).extracting(ILoggingEvent::getLevel).contains(Level.WARN);
+        }
+
+        @SuppressWarnings("unchecked")
+        private Consumer<Throwable> captureOnErrorCallback() {
+            SseEmitter emitter = mock(SseEmitter.class);
+            ReflectionTestUtils.invokeMethod(favoriteFolderStreamService, "registerEmitterCallbacks", 1L, emitter,
+                    "1:1:0");
+            ArgumentCaptor<Consumer<Throwable>> captor = ArgumentCaptor.forClass(Consumer.class);
+            verify(emitter).onError(captor.capture());
+            return captor.getValue();
         }
     }
 }
