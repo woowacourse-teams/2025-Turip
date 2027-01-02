@@ -9,7 +9,6 @@ public enum TourApiLegalDongCode {
     SEOUL("서울", "11"),
     BUSAN("부산", "26"),
     INCHEON("인천", "28"),
-    DAEJEON("대전", "30"),
     JEJU("제주", "50");
 
     private final String cityName;
