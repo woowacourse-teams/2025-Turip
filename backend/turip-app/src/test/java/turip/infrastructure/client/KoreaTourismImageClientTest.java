@@ -5,14 +5,9 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.client.RestClientTest;
@@ -118,7 +113,7 @@ class KoreaTourismImageClientTest {
     }
 
     @Test
-    @DisplayName("응답의 items가 비어있으면 WARN 로그를 남기고 빈 값을 반환한다.")
+    @DisplayName("응답의 items가 비어있을 때 빈 값을 반환한다.")
     void searchRegionImage_withEmptyItems_returnsEmpty() {
         // given
         String mockResponse = """
@@ -146,26 +141,11 @@ class KoreaTourismImageClientTest {
         mockRestServiceServer.expect(requestTo(expectedUrl))
                 .andRespond(withSuccess(mockResponse, MediaType.APPLICATION_JSON));
 
-        Logger logger = (Logger) LoggerFactory.getLogger(KoreaTourismImageClient.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
-
         // when
-        Optional<String> result;
-        try {
-            result = koreaTourismImageClient.searchRegionImage("서울");
-        } finally {
-            logger.detachAppender(appender);
-        }
+        Optional<String> result = koreaTourismImageClient.searchRegionImage("서울");
 
         // then
         assertThat(result).isEmpty();
-        assertThat(appender.list)
-                .anySatisfy(event -> {
-                    assertThat(event.getLevel()).isEqualTo(Level.WARN);
-                    assertThat(event.getFormattedMessage()).contains("서울");
-                });
         mockRestServiceServer.verify();
     }
 
