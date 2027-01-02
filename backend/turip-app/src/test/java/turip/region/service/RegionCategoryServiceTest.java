@@ -3,7 +3,10 @@ package turip.region.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import java.util.List;
 import java.util.Optional;
@@ -77,6 +80,31 @@ class RegionCategoryServiceTest {
                 () -> assertThat(response.regionCategories().get(0).name()).isEqualTo("서울"),
                 () -> assertThat(response.regionCategories().get(1).name()).isEqualTo("부산")
         );
+    }
+
+    @DisplayName("관광사진 API에 사진이 없는 대전은 외부 API를 호출하지 않고 저장된 이미지를 사용한다")
+    @Test
+    void findRegionCategoriesByCountryType_withDaejeon_usesStoredImage() {
+        // given
+        City daejeon = mock(City.class);
+        Country korea = mock(Country.class);
+        given(korea.getName()).willReturn("대한민국");
+        given(daejeon.getName()).willReturn("대전");
+        given(daejeon.getImageUrl()).willReturn("https://example.com/daejeon.jpg");
+        given(daejeon.getCountry()).willReturn(korea);
+
+        given(cityService.findCitiesByCountryName(CountryService.KOREA_COUNTRY_NAME)).willReturn(List.of(daejeon));
+        given(contentRepository.countByCityName("대전")).willReturn(2);
+        given(contentRepository.countDomesticEtcContents(List.of("대전"))).willReturn(0);
+
+        // when
+        RegionCategoriesResponse response = regionCategoryService.findRegionCategoriesByCountryType(true);
+
+        // then
+        assertThat(response.regionCategories()).singleElement()
+                .extracting(category -> category.imageUrl())
+                .isEqualTo("https://example.com/daejeon.jpg");
+        verify(koreaTourismImageClient, never()).searchRegionImage(anyString());
     }
 
     @DisplayName("해외 지역 카테고리 조회 시 해외 국가 목록과 기타 카테고리를 반환한다")

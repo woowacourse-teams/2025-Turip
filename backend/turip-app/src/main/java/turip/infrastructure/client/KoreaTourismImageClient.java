@@ -63,7 +63,11 @@ public class KoreaTourismImageClient {
                 return Optional.empty();
             }
 
-            return response.getFirstThumbImageUrl();
+            Optional<String> imageUrl = response.getFirstThumbImageUrl();
+            if (imageUrl.isEmpty()) {
+                log.warn("한국관광공사 이미지 API 응답에 이미지 없음: cityName={}", cityName);
+            }
+            return imageUrl;
         } catch (RestClientResponseException e) {
             log.warn("한국관광공사 이미지 API 호출 실패: cityName={}, statusCode={}, message={}",
                     cityName,
